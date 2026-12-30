@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=LingoBridge
+Comment=Live local speech translation
+Exec=lingobridge
+Icon=lingobridge
+Terminal=false
+Categories=AudioVideo;Audio;
+Keywords=translate;captions;subtitles;interpreter;lingo;
+StartupWMClass=lingobridge

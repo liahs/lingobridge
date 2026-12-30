@@ -1,0 +1,7 @@
+/target
+/testclips/*.wav
+/testclips/clips.tsv
+.env
+/models
+/g2pW
+__pycache__/
