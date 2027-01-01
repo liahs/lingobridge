@@ -34,7 +34,11 @@ const VOICES: &[(&str, Model, Model)] = &[
         Some(("bn_BD-google-medium", 3)),
         Some(("bn_BD-google-medium", 0)),
     ),
-    ("zh", Some(("zh_CN-huayan-medium", 0)), None),
+    (
+        "zh",
+        Some(("zh_CN-huayan-medium", 0)),
+        Some(("zh_CN-chaowen-medium", 0)),
+    ),
     (
         "nl",
         Some(("nl_BE-nathalie-medium", 0)),
@@ -90,6 +94,16 @@ const VOICES: &[(&str, Model, Model)] = &[
     ),
     ("vi", Some(("vi_VN-vais1000-medium", 0)), None),
 ];
+
+/// How far to lower a voice. Piper has no male Chinese voice, so a deeper one is made
+/// from another voice.
+fn pitch(language: &str, female: bool) -> f32 {
+    if language == "zh" && !female {
+        0.75
+    } else {
+        1.0
+    }
+}
 
 pub struct Job {
     pub text: String,
@@ -150,11 +164,11 @@ impl Piper {
     }
 
     /// Returns when the sentence has finished playing.
-    fn say(&mut self, voice: &str, speaker: u32, text: &str, device: Option<&str>) -> Result<()> {
+    fn say(&mut self, voice: &str, speaker: u32, pitch: f32, text: &str, device: Option<&str>) -> Result<()> {
         writeln!(
             self.input,
             "{}",
-            serde_json::json!({ "voice": voice, "speaker": speaker, "text": text, "device": device })
+            serde_json::json!({ "voice": voice, "speaker": speaker, "pitch": pitch, "text": text, "device": device })
         )?;
         match self.output.next() {
             Some(Ok(reply)) if reply == "done" => Ok(()),
@@ -191,10 +205,13 @@ pub fn start(
                         piper = Some(Piper::start()?);
                     }
                     speaking.store(true, Ordering::SeqCst);
-                    piper
-                        .as_mut()
-                        .context("no voice engine")?
-                        .say(&voice, speaker, &job.text, device)
+                    piper.as_mut().context("no voice engine")?.say(
+                        &voice,
+                        speaker,
+                        pitch(&job.language, job.female),
+                        &job.text,
+                        device,
+                    )
                 });
                 speaking.store(false, Ordering::SeqCst);
                 if let Err(e) = result {

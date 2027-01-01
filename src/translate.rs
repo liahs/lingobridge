@@ -7,7 +7,7 @@ use ct2rs::{ComputeType, Config, TranslationOptions, Translator};
 /// (Whisper code, name, NLLB code)
 pub const LANGUAGES: &[(&str, &str, &str)] = &[
     ("en", "English", "eng_Latn"),
-    ("ne", "Nepali", "npi_Deva"),
+    ("ne", "Nepali (experimental)", "npi_Deva"),
     ("hi", "Hindi", "hin_Deva"),
     ("ar", "Arabic", "arb_Arab"),
     ("bn", "Bengali", "ben_Beng"),

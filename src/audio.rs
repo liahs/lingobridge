@@ -1,6 +1,6 @@
 //! Audio sources and capture through PipeWire's PulseAudio tools (pactl, parec).
 
-use crate::virtual_mic::Module;
+use crate::virtual_mic::{self, Module};
 use anyhow::{Context, Result};
 use serde_json::Value;
 use std::io::Read;
@@ -41,7 +41,10 @@ impl Source {
         match self {
             Source::SystemSound => vec!["--device=@DEFAULT_MONITOR@".into()],
             Source::App { index, .. } => vec![format!("--monitor-stream={index}")],
-            Source::DefaultMic => vec!["--device=@DEFAULT_SOURCE@".into()],
+            Source::DefaultMic => {
+                let device = real_mic().unwrap_or_else(|| "@DEFAULT_SOURCE@".into());
+                vec![format!("--device={device}")]
+            }
             Source::Mic { device, .. } => vec![format!("--device={device}")],
         }
     }
@@ -92,6 +95,58 @@ pub fn mics() -> Vec<Source> {
             Some(Source::Mic { device, label })
         })
         .collect()
+}
+
+fn default_source() -> Option<String> {
+    let out = Command::new("pactl").arg("get-default-source").output().ok()?;
+    Some(String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|s| !s.is_empty())
+}
+
+/// Whether a source carries our own spoken translations.
+fn is_ours(device: &str) -> bool {
+    device == virtual_mic::SOURCE || device.starts_with(virtual_mic::SINK)
+}
+
+/// The default microphone, or another one if the default is our own.
+fn pick_mic(default: Option<String>, mics: &[Source]) -> Option<String> {
+    default.filter(|d| !is_ours(d)).or_else(|| {
+        mics.iter().find_map(|m| match m {
+            Source::Mic { device, .. } if !is_ours(device) => Some(device.clone()),
+            _ => None,
+        })
+    })
+}
+
+fn real_mic() -> Option<String> {
+    pick_mic(default_source(), &mics())
+}
+
+/// Whether the system's default input is our own virtual microphone.
+pub fn default_mic_is_ours() -> bool {
+    default_source().is_some_and(|d| is_ours(&d))
+}
+
+/// Changing the system's default input moves running recordings along. Moves ours
+/// back if it landed on our own microphone, where it would hear only silence.
+fn keep_off_own_mic(pid: u32) {
+    let Some(ours) = pactl("sources")
+        .iter()
+        .find(|s| s["name"] == virtual_mic::SOURCE)
+        .and_then(|s| s["index"].as_u64())
+    else {
+        return;
+    };
+    let pid = pid.to_string();
+    let moved = pactl("source-outputs").iter().find_map(|s| {
+        let wrong = s["properties"]["application.process.id"].as_str() == Some(pid.as_str())
+            && s["source"].as_u64() == Some(ours);
+        wrong.then(|| s["index"].as_u64()).flatten()
+    });
+    if let (Some(index), Some(device)) = (moved, real_mic()) {
+        let _ = Command::new("pactl")
+            .args(["move-source-output", &index.to_string(), &device])
+            .status();
+    }
 }
 
 /// The app's stream to record right now, preferring one that is playing.
@@ -214,6 +269,8 @@ impl Capture {
                     break;
                 };
                 let Some(mut out) = child.stdout.take() else { break };
+                let pid = child.id();
+                let mic = matches!(source, Source::DefaultMic | Source::Mic { .. });
                 if let Ok(mut slot) = slot.lock() {
                     *slot = Some(child);
                 }
@@ -232,6 +289,9 @@ impl Capture {
                         .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
                         .collect();
                     on_audio(&block);
+                    if mic {
+                        keep_off_own_mic(pid);
+                    }
                     if quiet {
                         hush(&source);
                     }
@@ -260,5 +320,24 @@ impl Drop for Capture {
         self.stopped.store(true, Ordering::SeqCst);
         kill(&self.child);
         self.silent_output.take();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn never_picks_our_own_microphone() {
+        let mic = |device: &str| Source::Mic {
+            device: device.into(),
+            label: device.into(),
+        };
+        let mics = [mic(virtual_mic::SOURCE), mic("built_in")];
+        let pick = |d: &str| pick_mic(Some(d.into()), &mics);
+        assert_eq!(pick("headset").as_deref(), Some("headset"));
+        assert_eq!(pick(virtual_mic::SOURCE).as_deref(), Some("built_in"));
+        assert_eq!(pick("lingobridge_out.monitor").as_deref(), Some("built_in"));
+        assert_eq!(pick_mic(Some(virtual_mic::SOURCE.into()), &[]), None);
     }
 }

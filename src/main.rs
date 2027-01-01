@@ -188,7 +188,17 @@ impl App {
             }
         }
         if !self.captures.is_empty() {
-            self.status = "Listening".into();
+            self.status = if self.config.listen_to_me
+                && self.me == Source::DefaultMic
+                && audio::default_mic_is_ours()
+            {
+                format!(
+                    "Listening on another microphone: your system's default input is {}",
+                    virtual_mic::NAME
+                )
+            } else {
+                "Listening".into()
+            };
         }
     }
 

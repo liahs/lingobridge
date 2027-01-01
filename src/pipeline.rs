@@ -94,6 +94,9 @@ fn work(rx: Receiver<Utterance>, notify: &Notify) -> Result<()> {
             notify(Event::Done);
         }
     }
+    // The app is closing. Freeing GPU memory while the driver shuts down crashes,
+    // and the system reclaims it anyway.
+    std::mem::forget((stt, nllb));
     Ok(())
 }
 
