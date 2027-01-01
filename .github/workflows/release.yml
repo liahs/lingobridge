@@ -1,36 +1,39 @@
-# Publishes a source release when a version tag such as v0.1.0 is pushed.
+# Publishes a source release of main: Actions > Release > Run workflow.
+# The version comes from Cargo.toml and the notes from CHANGELOG.md.
 name: Release
 on:
-  push:
-    tags: ["v*"]
+  workflow_dispatch:
 permissions:
+  actions: read
   contents: write
+concurrency: release
 jobs:
   release:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Write the notes from CHANGELOG.md
+      - name: Check and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          grep -qx "version = \"$version\"" Cargo.toml ||
-            { echo "Tag $GITHUB_REF_NAME does not match the version in Cargo.toml"; exit 1; }
+          fail() { echo "::error::$1"; exit 1; }
+          [ "$GITHUB_REF" = refs/heads/main ] || fail "Release from main only"
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          [ -n "$version" ] || fail "No version in Cargo.toml"
+          tag="v$version"
+          existing=$(git ls-remote --tags origin "refs/tags/$tag")
+          [ -z "$existing" ] || fail "$tag already exists: raise the version in Cargo.toml"
+          passed=$(gh run list --workflow ci.yml --commit "$GITHUB_SHA" --status success \
+            --json databaseId --jq length)
+          [ "$passed" -gt 0 ] || fail "CI has not passed for this commit yet"
           awk -v v="$version" '/^## /{on = ($2 == v); next} on' CHANGELOG.md > notes.md
-          grep -q . notes.md || { echo "CHANGELOG.md has no entry for $version"; exit 1; }
+          grep -q . notes.md || fail "CHANGELOG.md has no entry for $version"
           cat >> notes.md <<'END'
 
           Early software, released as source only: see the README to build it. The default
           translation model, NLLB-200, is for non-commercial use only.
           END
-      - run: sudo apt-get update && sudo apt-get install -y cmake clang libclang-dev
-      - run: rustup update stable
-      # CI runners have no Vulkan GPU.
-      - run: cargo test --release --no-default-features
-      - name: Create the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
           pre=""
-          case "$GITHUB_REF_NAME" in v0.*) pre="--prerelease" ;; esac
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "LingoBridge $GITHUB_REF_NAME" \
+          case "$version" in 0.*) pre="--prerelease" ;; esac
+          gh release create "$tag" --target "$GITHUB_SHA" --title "LingoBridge $tag" \
             --notes-file notes.md $pre
