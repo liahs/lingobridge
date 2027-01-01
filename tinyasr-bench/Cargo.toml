@@ -1,0 +1,20 @@
+[package]
+name = "tinyasr-bench"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Its own workspace, so the app never fetches or builds TinyASR.
+[workspace]
+
+[dependencies]
+anyhow = "1"
+hound = "3.5"
+lingobridge = { path = ".." }
+tinyasr = { path = "tinyasr" }
+
+[profile.release]
+debug = false
+# As TinyASR builds itself.
+lto = "thin"
+codegen-units = 1

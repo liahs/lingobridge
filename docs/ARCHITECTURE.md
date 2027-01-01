@@ -63,6 +63,7 @@ roughly halves transcription time.
 | `src/models.rs` | Model paths and downloads |
 | `src/config.rs` | Saved settings |
 | `src/bin/bench.rs` | Speed and accuracy benchmark |
+| `tinyasr-bench/` | Whisper against TinyASR on the benchmark clips (built separately) |
 | `examples/live.rs` | Headless run of the pipeline on a playing app |
 | `testclips/fetch.py` | Downloads benchmark speech clips |
 | `assets/` | App icon |
