@@ -7,8 +7,7 @@ voices all run on your own computer. Written in Rust.
 
 ![Main window](docs/images/window-dark.png)
 
-> Early software (0.1). It has been tried on one machine. In meetings, only sending a translated
-> voice to the other person has been tried.
+> Early software (0.1). It has been tried on one machine, including in a Google Meet call.
 
 ## What it does
 
