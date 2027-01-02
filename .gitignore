@@ -5,3 +5,6 @@
 /models
 /g2pW
 __pycache__/
+/tinyasr-bench/tinyasr
+/tinyasr-bench/models
+/tinyasr-bench/target

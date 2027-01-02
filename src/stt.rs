@@ -51,8 +51,10 @@ impl Stt {
         let mut sentence: Option<(String, usize)> = None;
         let mut first_sentence = None;
         for segment in self.state.as_iter() {
-            // Skip segments the model itself considers noise.
-            if segment.no_speech_probability() < 0.6 {
+            let tokens = (0..segment.n_tokens()).filter_map(|i| segment.get_token(i));
+            let logprob = tokens.map(|t| t.token_data().plog).sum::<f32>() / segment.n_tokens().max(1) as f32;
+            if !is_noise(segment.no_speech_probability(), logprob) && !is_sound_tag(&segment.to_str_lossy()?)
+            {
                 text.push_str(&segment.to_str_lossy()?);
                 for token in (0..segment.n_tokens()).filter_map(|i| segment.get_token(i)) {
                     let bytes = token.to_bytes()?;
@@ -82,5 +84,41 @@ impl Stt {
             text: text.trim().to_string(),
             first_sentence,
         })
+    }
+}
+
+/// Whether to skip a segment. The no-speech score alone also flags some clear speech, so the
+/// words must be doubtful too (mean token log probability).
+fn is_noise(no_speech: f32, logprob: f32) -> bool {
+    no_speech >= 0.6 && logprob < -0.55
+}
+
+/// Whether a segment is only a tag such as "[Pause]" or "(upbeat music)", not speech.
+fn is_sound_tag(text: &str) -> bool {
+    let text = text.trim();
+    [('[', ']'), ('(', ')')].iter().any(|&(open, close)| {
+        text.strip_prefix(open)
+            .and_then(|rest| rest.strip_suffix(close))
+            .is_some_and(|inside| !inside.contains([open, close]))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keeps_confident_speech_with_a_high_no_speech_score() {
+        assert!(!is_noise(0.69, -0.44)); // an English sentence that used to be dropped
+        assert!(is_noise(0.94, -0.61)); // "[BLANK_AUDIO]" from silence
+        assert!(!is_noise(0.05, -0.9));
+    }
+
+    #[test]
+    fn recognizes_segments_that_are_only_a_sound_tag() {
+        assert!(is_sound_tag(" [Pause]"));
+        assert!(is_sound_tag(" (upbeat music)"));
+        assert!(!is_sound_tag(" The park (KNP) is in the north."));
+        assert!(!is_sound_tag("(one) and (two)"));
     }
 }
